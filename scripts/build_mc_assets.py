@@ -31,7 +31,6 @@ JS_DIR = ROOT / "js"
 
 MC_DATA_ITEMS_URL = f"https://raw.githubusercontent.com/PrismarineJS/minecraft-data/master/data/pc/{VERSION}/items.json"
 MC_ASSETS_TEX_URL = f"https://raw.githubusercontent.com/PrismarineJS/minecraft-assets/master/data/{VERSION}/items_textures.json"
-MC_ASSET_CLOUD_BASE = f"https://assets.mcasset.cloud/{VERSION}/assets/minecraft"
 
 
 def fetch_bytes(url: str, timeout: int = 12) -> bytes:
@@ -206,7 +205,6 @@ def load_items_metadata(loader):
             "enName": it.get("displayName", slug),
             "maxStack": it.get("stackSize", 64),
             "texRel": tex_rel,
-            "cdnUrl": f"{MC_ASSET_CLOUD_BASE}/{tex_rel}",
         })
 
     # Pre-warm item definitions in parallel for fast model rendering
@@ -221,24 +219,7 @@ def build_outputs(items, loader):
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     JS_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 1) 전자 (온라인 CDN 지연 로딩 버전) JS 유지/갱신
-    online_payload = [
-        {
-            "id": it["id"],
-            "name": it["name"],
-            "enName": it["enName"],
-            "maxStack": it["maxStack"],
-            "iconUrl": it.get("cdnUrl") or f"{MC_ASSET_CLOUD_BASE}/{it['texRel']}",
-        }
-        for it in items
-    ]
-    online_js = (
-        "// Auto-generated: Online CDN Lazy-Load Minecraft Items\n"
-        f"window.MC_ITEMS_ONLINE = {json.dumps(online_payload, ensure_ascii=False)};\n"
-    )
-    (JS_DIR / "mc-items-online.js").write_text(online_js, encoding="utf-8")
-
-    # 2) 후자 (1.21.4 모델 기반 32x32 오프라인 스프라이트 시트) 렌더링
+    # 1.21.4 모델 기반 32x32 오프라인 스프라이트 시트 렌더링
     cell = 32
     cols = 40
     renderer = ModelRenderer(loader, out_size=cell)

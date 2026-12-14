@@ -89,7 +89,6 @@
     openSendModalBtn: document.getElementById('openSendModalBtn'),
     fetchReceivedBtn: document.getElementById('fetchReceivedBtn'),
     receivedBadge: document.getElementById('receivedBadge'),
-    treeGiftBoxes: document.getElementById('treeGiftBoxes'),
 
     // Floating Send Gift Modal
     sendGiftModal: document.getElementById('sendGiftModal'),
@@ -1407,13 +1406,6 @@
 
     // Inbox Modal
     el.fetchReceivedBtn.addEventListener('click', openInboxModal);
-    el.treeGiftBoxes.addEventListener('click', openInboxModal);
-    el.treeGiftBoxes.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        openInboxModal();
-      }
-    });
 
     el.inboxBackBtn.addEventListener('click', showInboxUsersView);
     el.closeInboxBtn.addEventListener('click', () => {

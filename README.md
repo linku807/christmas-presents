@@ -10,11 +10,10 @@ Minecraft 크리스마스 선물 교환을 테마로 만든 정적 웹 앱입니
 - 이미지 및 오디오 파일 첨부, 마이크 오디오 녹음
 - 받은 선물 확인, 새 선물 표시, 카드 순차 공개와 드래그 탐색
 - 사진 확대 보기와 오디오 재생
-- 온라인 CDN 아이콘과 오프라인 스프라이트 시트 비교 페이지
 
 ## 화면
 
-`index.html`은 메인 앱이고 `compare.html`은 온라인·오프라인 아이템 아이콘 비교 화면입니다. 메인 화면은 `assets/background.png`를 배경으로 사용합니다.
+`index.html`은 메인 앱입니다. 메인 화면은 `assets/background.png`를 배경으로 사용합니다.
 
 ## 데모 계정
 
@@ -78,18 +77,16 @@ GitHub Pages 배포는 앱 파일을 정적으로 공개할 뿐, 백엔드나 �
 
 메인 화면은 `js/mc-items-offline.js`와 `assets/mc-sprite.png`의 Minecraft 1.21.4 카탈로그를 사용합니다. 현재 1,384개 아이템 항목 전부(100%)가 1.21.4 모델 정의(`items/*.json`, `models/**/*.json`), `display.gui` 변환, 색조(`tints`) 데이터를 반영해 32×32 오프라인 인벤토리 아이콘으로 렌더링되어 있습니다. 아이템 목록은 54개씩 페이지로 표시됩니다.
 
-`compare.html`은 `js/mc-items-online.js`의 CDN 이미지와 오프라인 스프라이트를 나란히 보여줍니다. 온라인 비교는 인터넷 연결이 필요하고, CDN 이미지가 로드되지 않으면 오프라인 아이콘을 대체 표시합니다.
-
 ### 아이템 에셋 다시 만들기
 
 에셋 생성 스크립트에는 Python 3.10 이상과 Pillow가 필요합니다.
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r scripts/requirements.txt
 python scripts/build_mc_assets.py
 ```
 
-기본 실행은 Minecraft 데이터와 텍스처를 인터넷에서 가져와 `js/mc-items-online.js`, `js/mc-items-offline.js`, `assets/mc-sprite.png`를 다시 만듭니다. 로컬 Minecraft JAR에서 데이터와 텍스처를 읽으려면 다음처럼 실행합니다.
+기본 실행은 Minecraft 데이터와 텍스처를 인터넷에서 가져와 `js/mc-items-offline.js`와 `assets/mc-sprite.png`를 다시 만듭니다. 로컬 Minecraft JAR에서 데이터와 텍스처를 읽으려면 다음처럼 실행합니다.
 
 ```bash
 python scripts/build_mc_assets.py --jar "C:/path/to/1.21.4.jar"
@@ -101,21 +98,16 @@ python scripts/build_mc_assets.py --jar "C:/path/to/1.21.4.jar"
 
 ```text
 index.html                    메인 앱 화면
-compare.html                  아이템 아이콘 방식 비교 화면
 css/style.css                 메인 앱 스타일
-css/compare.css               비교 페이지 스타일
 js/app.js                     메인 화면 동작과 UI 상태
 js/api.js                     브라우저 저장소 기반 Mock API와 데모 데이터
 js/mc-items.js                기존 아이콘 카탈로그와 공통 선물 아이콘
-js/mc-items-online.js         CDN 기반 생성 아이템 목록
 js/mc-items-offline.js        오프라인 스프라이트 좌표와 아이템 목록
-js/compare.js                 비교 화면 검색·페이지·아이콘 렌더링
 assets/                       배경, 버튼, 스프라이트 이미지
 scripts/build_mc_assets.py    Minecraft 아이템 에셋 생성 도구
 scripts/mc_model_renderer.py  1.21.4 모델·GUI 변환·색조 오프라인 렌더러
+scripts/requirements.txt      Python 에셋 빌더 의존성
 API_SPEC.md                   백엔드 REST API 연동 사양서
-TODO.md                       모델 기반 아이템 렌더링 작업 기록 (완료)
-requirements.txt              Python 에셋 빌더 의존성
 .nojekyll                     Pages에서 정적 파일 직접 제공
 ```
 
