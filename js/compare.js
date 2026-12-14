@@ -73,12 +73,13 @@
   function createSpriteIcon(item, displaySize = 32) {
     const span = document.createElement('span');
     span.className = 'sprite-icon';
-    const scale = displaySize / spriteMeta.cellSize;
+    const posX = spriteMeta.cols > 1 ? (item.sx / (spriteMeta.cols - 1)) * 100 : 0;
+    const posY = spriteMeta.rows > 1 ? (item.sy / (spriteMeta.rows - 1)) * 100 : 0;
     span.style.width = `${displaySize}px`;
     span.style.height = `${displaySize}px`;
     span.style.backgroundImage = `url(${spriteMeta.spritePath})`;
-    span.style.backgroundSize = `${spriteMeta.cols * displaySize}px ${spriteMeta.rows * displaySize}px`;
-    span.style.backgroundPosition = `-${item.sx * spriteMeta.cellSize * scale}px -${item.sy * spriteMeta.cellSize * scale}px`;
+    span.style.backgroundSize = `${spriteMeta.cols * 100}% ${spriteMeta.rows * 100}%`;
+    span.style.backgroundPosition = `${posX}% ${posY}%`;
     return span;
   }
 

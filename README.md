@@ -46,9 +46,7 @@ python -m http.server 8000
 
 ## GitHub Pages 배포
 
-`.github/workflows/pages.yml`은 `main` 브랜치에 push하거나 Actions 탭에서 수동 실행할 때 정적 사이트를 배포합니다. 빌드 과정 없이 `index.html`, `compare.html`, `css/`, `js/`, `assets/`를 Pages 아티팩트로 올립니다.
-
-프로젝트는 현재 정적 파일만으로 실행되므로 사이트 배포에 Node.js나 프런트엔드 빌드 단계가 필요하지 않습니다. 폴더를 GitHub에 처음 올리는 경우, 먼저 빈 GitHub 저장소를 만든 다음 프로젝트 폴더에서 다음처럼 연결합니다.
+프로젝트는 정적 파일만으로 실행되므로 브랜치 기반 Pages 배포를 사용할 수 있습니다. 폴더를 GitHub에 처음 올리는 경우, 먼저 빈 GitHub 저장소를 만든 다음 프로젝트 폴더에서 다음처럼 연결합니다.
 
 ```bash
 git init -b main
@@ -58,9 +56,9 @@ git remote add origin https://github.com/<사용자명>/<저장소명>.git
 git push -u origin main
 ```
 
-1. 기본 브랜치가 `main`이 아니라면 `pages.yml`의 브랜치 이름을 바꿉니다.
-2. 저장소의 **Settings → Pages → Build and deployment → Source**에서 **GitHub Actions**를 선택합니다.
-3. **Actions** 탭에서 `Deploy static site to GitHub Pages` 실행을 확인합니다. 완료되면 배포 작업의 환경 링크 또는 **Settings → Pages**에서 사이트 주소를 확인할 수 있습니다.
+1. GitHub 저장소의 **Settings → Pages → Build and deployment → Source**에서 **Deploy from a branch**를 선택합니다.
+2. 배포할 브랜치(예: `main`)와 폴더 `/(root)`를 선택하고 저장합니다. `index.html`이 프로젝트 루트에 있어야 합니다.
+3. 배포가 끝나면 **Settings → Pages**에서 사이트 주소를 확인합니다. 브랜치 배포도 GitHub Pages 내부 Actions 작업을 사용하므로, 배포 상태는 저장소의 **Actions** 탭에서도 확인할 수 있습니다.
 
 저장소 이름이 `winter-craft-tree`인 경우 주소 형식은 `https://<GitHub 사용자명>.github.io/winter-craft-tree/`입니다. 실제 주소는 계정과 저장소 설정에 따라 달라집니다.
 
@@ -78,7 +76,7 @@ GitHub Pages 배포는 앱 파일을 정적으로 공개할 뿐, 백엔드나 �
 
 ## 아이템 데이터와 에셋
 
-메인 화면은 `js/mc-items-offline.js`와 `assets/mc-sprite.png`의 Minecraft 1.21.4 카탈로그를 사용합니다. 현재 1,384개 아이템 항목이 있으며, 그중 1,281개는 개별 원본 텍스처를 스프라이트 시트에 넣었습니다. 단독 텍스처가 없는 103개 항목은 가까운 아이콘을 대체로 사용합니다. 아이템 목록은 54개씩 페이지로 표시됩니다.
+메인 화면은 `js/mc-items-offline.js`와 `assets/mc-sprite.png`의 Minecraft 1.21.4 카탈로그를 사용합니다. 현재 1,384개 아이템 항목 전부(100%)가 1.21.4 모델 정의(`items/*.json`, `models/**/*.json`), `display.gui` 변환, 색조(`tints`) 데이터를 반영해 32×32 오프라인 인벤토리 아이콘으로 렌더링되어 있습니다. 아이템 목록은 54개씩 페이지로 표시됩니다.
 
 `compare.html`은 `js/mc-items-online.js`의 CDN 이미지와 오프라인 스프라이트를 나란히 보여줍니다. 온라인 비교는 인터넷 연결이 필요하고, CDN 이미지가 로드되지 않으면 오프라인 아이콘을 대체 표시합니다.
 
@@ -114,15 +112,16 @@ js/mc-items-offline.js        오프라인 스프라이트 좌표와 아이템 �
 js/compare.js                 비교 화면 검색·페이지·아이콘 렌더링
 assets/                       배경, 버튼, 스프라이트 이미지
 scripts/build_mc_assets.py    Minecraft 아이템 에셋 생성 도구
-TODO.md                       남은 3D 아이템 렌더링 작업
+scripts/mc_model_renderer.py  1.21.4 모델·GUI 변환·색조 오프라인 렌더러
+API_SPEC.md                   백엔드 REST API 연동 사양서
+TODO.md                       모델 기반 아이템 렌더링 작업 기록 (완료)
 requirements.txt              Python 에셋 빌더 의존성
 .nojekyll                     Pages에서 정적 파일 직접 제공
-.github/workflows/pages.yml   GitHub Pages 자동 배포 설정
 ```
 
 ## 현재 상태와 남은 작업
 
-- 정적 사이트 파일과 GitHub Pages 자동 배포 워크플로를 준비했습니다.
-- 실제 백엔드 연결은 아직 없습니다. `js/api.js`는 테스트용 Mock API입니다.
-- 아이템 이미지는 게임 내 GUI 모델 렌더 결과가 아니라 텍스처 기반 2D 아이콘입니다. 게임과 같은 모델·GUI 변환·색조 적용 렌더링은 [TODO.md](TODO.md)에 기록되어 있습니다.
+- 루트 폴더에서 브랜치 기반 GitHub Pages 배포를 할 수 있습니다.
+- 실제 백엔드 연결은 아직 없습니다. `js/api.js`는 테스트용 Mock API이며, 필요한 서버 엔드포인트·스키마는 [API_SPEC.md](API_SPEC.md)에 정리되어 있습니다.
+- 모든 1,384개 아이템 아이콘은 1.21.4 모델·GUI 변환·색조를 적용해 오프라인 스프라이트로 사전 렌더링되어 있습니다.
 - 자동화 테스트나 브라우저별 시각 검증은 구성되어 있지 않습니다.

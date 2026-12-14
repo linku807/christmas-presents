@@ -17,10 +17,11 @@
 
   function getItemIconMarkup(item, size = 28) {
     if (MC_SPRITE_META && item.sx >= 0 && item.sy >= 0) {
-      const scale = size / MC_SPRITE_META.cellSize;
-      const bgSize = `${MC_SPRITE_META.cols * size}px ${MC_SPRITE_META.rows * size}px`;
-      const bgPosition = `-${item.sx * MC_SPRITE_META.cellSize * scale}px -${item.sy * MC_SPRITE_META.cellSize * scale}px`;
-      return `<span class="mc-sprite-item" aria-hidden="true" style="width:${size}px;height:${size}px;background-image:url('${MC_SPRITE_META.spritePath}');background-size:${bgSize};background-position:${bgPosition}"></span>`;
+      const bgWidth = MC_SPRITE_META.cols * 100;
+      const bgHeight = MC_SPRITE_META.rows * 100;
+      const posX = MC_SPRITE_META.cols > 1 ? (item.sx / (MC_SPRITE_META.cols - 1)) * 100 : 0;
+      const posY = MC_SPRITE_META.rows > 1 ? (item.sy / (MC_SPRITE_META.rows - 1)) * 100 : 0;
+      return `<span class="mc-sprite-item" aria-hidden="true" style="width:${size}px;height:${size}px;background-image:url('${MC_SPRITE_META.spritePath}');background-size:${bgWidth}% ${bgHeight}%;background-position:${posX}% ${posY}%"></span>`;
     }
     const legacyItem = LEGACY_MC_ITEMS.find((entry) => entry.id === item.id);
     return legacyItem?.svg || '<span class="mc-item-placeholder" aria-hidden="true">?</span>';
@@ -29,6 +30,21 @@
   const MC_ITEMS = window.MC_ITEMS_OFFLINE?.length
     ? window.MC_ITEMS_OFFLINE.map((item) => ({ ...item, category: getItemCategory(item), svg: getItemIconMarkup(item) }))
     : LEGACY_MC_ITEMS;
+
+  function getGiftTypeIconMarkup(kind, size = 28) {
+    const itemIdMap = {
+      book: 'minecraft:writable_book',
+      painting: 'minecraft:painting',
+      disc: 'minecraft:music_disc_chirp',
+      item: 'minecraft:chest'
+    };
+    const targetId = itemIdMap[kind];
+    const mcItem = targetId ? MC_ITEMS.find((entry) => entry.id === targetId) : null;
+    if (mcItem && MC_SPRITE_META && mcItem.sx >= 0 && mcItem.sy >= 0) {
+      return getItemIconMarkup(mcItem, size);
+    }
+    return MC_GIFT_ICONS[kind] || '';
+  }
 
   const state = {
     currentUser: null,
@@ -97,6 +113,7 @@
     selectedSlotBar: document.getElementById('selectedSlotBar'),
     selectedSlotIcon: document.getElementById('selectedSlotIcon'),
     selectedSlotTitle: document.getElementById('selectedSlotTitle'),
+    selectedSlotPreview: document.getElementById('selectedSlotPreview'),
     editSelectedSlotBtn: document.getElementById('editSelectedSlotBtn'),
     deleteSelectedSlotBtn: document.getElementById('deleteSelectedSlotBtn'),
 
@@ -108,6 +125,8 @@
     editorItems: document.getElementById('editorItems'),
     editorImage: document.getElementById('editorImage'),
     editorAudio: document.getElementById('editorAudio'),
+    sendImagePreviewList: document.getElementById('sendImagePreviewList'),
+    sendAudioPreviewList: document.getElementById('sendAudioPreviewList'),
     giftMessageInput: document.getElementById('giftMessageInput'),
     addMessageBtn: document.getElementById('addMessageBtn'),
     cancelEditMsgBtn: document.getElementById('cancelEditMsgBtn'),
@@ -271,10 +290,10 @@
 
   // ==================== Send Gift Modal ====================
   function renderGiftButtonIcons() {
-    if (el.btnIconBook) el.btnIconBook.innerHTML = MC_GIFT_ICONS.book || '';
-    if (el.btnIconItem) el.btnIconItem.innerHTML = MC_GIFT_ICONS.item || '';
-    if (el.btnIconPainting) el.btnIconPainting.innerHTML = MC_GIFT_ICONS.painting || '';
-    if (el.btnIconDisc) el.btnIconDisc.innerHTML = MC_GIFT_ICONS.disc || '';
+    if (el.btnIconBook) el.btnIconBook.innerHTML = getGiftTypeIconMarkup('book', 22);
+    if (el.btnIconItem) el.btnIconItem.innerHTML = getGiftTypeIconMarkup('item', 22);
+    if (el.btnIconPainting) el.btnIconPainting.innerHTML = getGiftTypeIconMarkup('painting', 22);
+    if (el.btnIconDisc) el.btnIconDisc.innerHTML = getGiftTypeIconMarkup('disc', 22);
   }
 
   async function loadSendModalData() {
@@ -409,7 +428,7 @@
       entries.push({
         kind: 'message',
         label: msg.text.length > 24 ? `${msg.text.slice(0, 24)}...` : msg.text,
-        svg: MC_GIFT_ICONS.book || '',
+        svg: getGiftTypeIconMarkup('book', 28),
         qty: null,
         data: msg,
         seqIndex: idx
@@ -439,7 +458,7 @@
       entries.push({
         kind: 'image',
         label: img.name || `이미지 ${idx + 1}`,
-        svg: MC_GIFT_ICONS.painting || '',
+        svg: getGiftTypeIconMarkup('painting', 28),
         qty: null,
         data: img,
         seqIndex: idx
@@ -450,7 +469,7 @@
       entries.push({
         kind: 'audio',
         label: aud.name || `오디오 ${idx + 1}`,
-        svg: MC_GIFT_ICONS.disc || '',
+        svg: getGiftTypeIconMarkup('disc', 28),
         qty: null,
         data: aud,
         seqIndex: idx
@@ -469,6 +488,65 @@
     });
   }
 
+  function stopSendPreviewAudios() {
+    el.sendGiftModal.querySelectorAll('audio').forEach((a) => a.pause());
+  }
+
+  function renderSendImagePreviews() {
+    el.sendImagePreviewList.innerHTML = '';
+    if (!state.images.length) {
+      el.sendImagePreviewList.hidden = true;
+      return;
+    }
+    el.sendImagePreviewList.hidden = false;
+
+    state.images.forEach((img, idx) => {
+      const card = document.createElement('div');
+      card.className = 'send-photo-thumb';
+      card.innerHTML = `
+        <img src="${img.dataUrl}" alt="${escapeHtml(img.name || `이미지 ${idx + 1}`)}">
+        <span class="send-photo-name">${escapeHtml(img.name || `이미지 ${idx + 1}`)}</span>
+        <button type="button" class="send-photo-remove" aria-label="이미지 삭제">✕</button>
+      `;
+      card.querySelector('img').addEventListener('click', () => {
+        el.lightboxImg.src = img.dataUrl;
+        el.lightboxModal.hidden = false;
+      });
+      card.querySelector('.send-photo-remove').addEventListener('click', () => {
+        state.images = state.images.filter((item) => item.id !== img.id);
+        renderSendChest();
+      });
+      el.sendImagePreviewList.appendChild(card);
+    });
+  }
+
+  function renderSendAudioPreviews() {
+    stopSendPreviewAudios();
+    el.sendAudioPreviewList.innerHTML = '';
+    if (!state.audios.length) {
+      el.sendAudioPreviewList.hidden = true;
+      return;
+    }
+    el.sendAudioPreviewList.hidden = false;
+
+    state.audios.forEach((aud, idx) => {
+      const row = document.createElement('div');
+      row.className = 'send-audio-item';
+      row.innerHTML = `
+        <div class="send-audio-head">
+          <span class="send-audio-name">${escapeHtml(aud.name || `오디오 ${idx + 1}`)}</span>
+          <button type="button" class="btn btn-danger-ghost btn-xs">삭제</button>
+        </div>
+        <audio controls src="${aud.dataUrl}"></audio>
+      `;
+      row.querySelector('button').addEventListener('click', () => {
+        state.audios = state.audios.filter((item) => item.id !== aud.id);
+        renderSendChest();
+      });
+      el.sendAudioPreviewList.appendChild(row);
+    });
+  }
+
   function renderSendChest() {
     const entries = getSendChestEntries();
     if (state.selectedSlotIndex !== null && state.selectedSlotIndex >= entries.length) {
@@ -481,11 +559,16 @@
     });
 
     renderSelectedSlotBar(entries);
+    renderSendImagePreviews();
+    renderSendAudioPreviews();
   }
 
   function renderSelectedSlotBar(entries) {
+    stopSendPreviewAudios();
     if (state.selectedSlotIndex === null || !entries[state.selectedSlotIndex]) {
       el.selectedSlotBar.hidden = true;
+      el.selectedSlotPreview.hidden = true;
+      el.selectedSlotPreview.innerHTML = '';
       return;
     }
     const entry = entries[state.selectedSlotIndex];
@@ -493,6 +576,34 @@
     el.selectedSlotIcon.innerHTML = entry.svg;
     el.selectedSlotTitle.textContent = entry.label;
     el.editSelectedSlotBtn.hidden = entry.kind !== 'message';
+
+    el.selectedSlotPreview.innerHTML = '';
+    if (entry.kind === 'image') {
+      el.selectedSlotPreview.hidden = false;
+      const img = document.createElement('img');
+      img.className = 'selected-slot-preview-img';
+      img.src = entry.data.dataUrl;
+      img.alt = entry.data.name || '이미지 미리보기';
+      img.addEventListener('click', () => {
+        el.lightboxImg.src = entry.data.dataUrl;
+        el.lightboxModal.hidden = false;
+      });
+      el.selectedSlotPreview.appendChild(img);
+    } else if (entry.kind === 'audio') {
+      el.selectedSlotPreview.hidden = false;
+      const audio = document.createElement('audio');
+      audio.controls = true;
+      audio.src = entry.data.dataUrl;
+      el.selectedSlotPreview.appendChild(audio);
+    } else if (entry.kind === 'message') {
+      el.selectedSlotPreview.hidden = false;
+      const p = document.createElement('p');
+      p.className = 'selected-slot-preview-text';
+      p.textContent = entry.data.text;
+      el.selectedSlotPreview.appendChild(p);
+    } else {
+      el.selectedSlotPreview.hidden = true;
+    }
   }
 
   function deleteSelectedSlot() {
@@ -853,7 +964,7 @@
       const total = countGiftTotalItems(gift);
       tile.innerHTML = `
         ${gift.isRead ? '' : '<span class="new-pill">NEW</span>'}
-        <span class="inbox-tile-chest-icon" aria-hidden="true">${MC_GIFT_ICONS.item || ''}</span>
+        <span class="inbox-tile-chest-icon" aria-hidden="true">${getGiftTypeIconMarkup('item', 36)}</span>
         <span class="inbox-tile-name">${escapeHtml(gift.senderName)}</span>
         <span class="inbox-tile-meta">${total}개</span>
       `;
@@ -1043,7 +1154,7 @@
       card.className = 'book-card';
       card.innerHTML = `
         <div class="book-card-head">
-          <span class="book-card-icon">${MC_GIFT_ICONS.book || ''}</span>
+          <span class="book-card-icon">${getGiftTypeIconMarkup('book', 26)}</span>
           <span class="book-card-page">${entry.index + 1}</span>
         </div>
         <p class="book-card-body">${escapeHtml(entry.data.text)}</p>
@@ -1060,7 +1171,7 @@
       card.className = 'photo-card';
       card.innerHTML = `
         <div class="photo-card-head">
-          ${MC_GIFT_ICONS.painting || ''}
+          ${getGiftTypeIconMarkup('painting', 24)}
           <span>${escapeHtml(entry.data.name || '이미지')}</span>
         </div>
         <img class="gift-photo-thumb" src="${entry.data.dataUrl}" alt="${escapeHtml(entry.data.name || '선물 사진')}">
@@ -1089,7 +1200,7 @@
     card.className = 'audio-card';
     card.innerHTML = `
       <div class="audio-card-hero">
-        <div class="disc-turntable">${MC_GIFT_ICONS.disc || ''}</div>
+        <div class="disc-turntable">${getGiftTypeIconMarkup('disc', 40)}</div>
         <div class="audio-card-info">
           <span class="audio-track-tag">트랙 ${idx + 1}</span>
           <span class="audio-track-title">${escapeHtml(aud.name || `오디오 ${idx + 1}`)}</span>
@@ -1177,10 +1288,14 @@
     // Floating Send Gift Modal
     el.openSendModalBtn.addEventListener('click', openSendModal);
     el.closeSendModalBtn.addEventListener('click', () => {
+      stopSendPreviewAudios();
       el.sendGiftModal.hidden = true;
     });
     el.sendGiftModal.addEventListener('click', (e) => {
-      if (e.target === el.sendGiftModal) el.sendGiftModal.hidden = true;
+      if (e.target === el.sendGiftModal) {
+        stopSendPreviewAudios();
+        el.sendGiftModal.hidden = true;
+      }
     });
 
     el.changeUserBtn.addEventListener('click', () => showSendPane('users'));

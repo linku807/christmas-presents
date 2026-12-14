@@ -1,9 +1,9 @@
 """
-Minecraft 전 종 아이템 데이터 & 스프라이트 시트 빌더
----------------------------------------------------------
-두 가지 방식을 모두 생성하여 비교할 수 있도록 출력합니다:
-1) 전자 (온라인 CDN 지연 로딩): js/mc-items-online.js
-2) 후자 (완전 오프라인 스프라이트 시트): assets/mc-sprite.png + js/mc-items-offline.js
+Minecraft 1.21.4 전 종 아이템 모델 기반 인벤토리 아이콘 & 스프라이트 시트 빌더
+--------------------------------------------------------------------------------
+1.21.4 클라이언트 리소스(items/*.json, models/**/*.json, textures/**/*.png, colormap)를 읽어
+GUI 변환(display.gui)과 색조(tints)를 적용한 32x32 인벤토리 아이콘을 렌더링하고
+오프라인 스프라이트 시트(assets/mc-sprite.png)와 카탈로그 JS를 생성합니다.
 
 사용법:
   python scripts/build_mc_assets.py
@@ -12,14 +12,17 @@ Minecraft 전 종 아이템 데이터 & 스프라이트 시트 빌더
 
 import argparse
 import concurrent.futures
-import io
 import json
 import math
-import os
+import tempfile
+import threading
 import urllib.request
 import zipfile
 from pathlib import Path
+from typing import Any
 from PIL import Image
+
+from mc_model_renderer import ModelRenderer
 
 VERSION = "1.21.4"
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,13 +35,105 @@ MC_ASSET_CLOUD_BASE = f"https://assets.mcasset.cloud/{VERSION}/assets/minecraft"
 
 
 def fetch_bytes(url: str, timeout: int = 12) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "WinterCraftTree-Builder/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "WinterCraftTree-Builder/2.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
 
-def fetch_json(url: str):
-    return json.loads(fetch_bytes(url).decode("utf-8"))
+class OnlineAssetLoader:
+    """Fetches assets from mcasset.cloud with a local temp-dir cache."""
+
+    def __init__(self, version: str):
+        self.base = f"https://assets.mcasset.cloud/{version}/assets/minecraft"
+        self.cache_dir = Path(tempfile.gettempdir()) / f"mc_assets_cache_{version}"
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._mem_json: dict[str, Any] = {}
+        self._mem_bytes: dict[str, bytes | None] = {}
+
+    def _fetch_cached(self, rel_path: str) -> bytes | None:
+        with self._lock:
+            if rel_path in self._mem_bytes:
+                return self._mem_bytes[rel_path]
+
+        cache_file = self.cache_dir / rel_path
+        miss_marker = self.cache_dir / f"{rel_path}.404"
+        if cache_file.exists():
+            data = cache_file.read_bytes()
+            with self._lock:
+                self._mem_bytes[rel_path] = data
+            return data
+        if miss_marker.exists():
+            with self._lock:
+                self._mem_bytes[rel_path] = None
+            return None
+
+        url = f"{self.base}/{rel_path}"
+        try:
+            data = fetch_bytes(url, timeout=10)
+            with self._lock:
+                cache_file.parent.mkdir(parents=True, exist_ok=True)
+                cache_file.write_bytes(data)
+                self._mem_bytes[rel_path] = data
+            return data
+        except Exception:
+            with self._lock:
+                miss_marker.parent.mkdir(parents=True, exist_ok=True)
+                miss_marker.write_bytes(b"")
+                self._mem_bytes[rel_path] = None
+            return None
+
+    def get_json(self, rel_path: str):
+        with self._lock:
+            if rel_path in self._mem_json:
+                return self._mem_json[rel_path]
+        raw = self._fetch_cached(rel_path)
+        if not raw:
+            with self._lock:
+                self._mem_json[rel_path] = None
+            return None
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+            with self._lock:
+                self._mem_json[rel_path] = parsed
+            return parsed
+        except Exception:
+            with self._lock:
+                self._mem_json[rel_path] = None
+            return None
+
+    def get_png_bytes(self, rel_path: str) -> bytes | None:
+        return self._fetch_cached(rel_path)
+
+
+class JarAssetLoader:
+    """Reads 1.21.4 assets directly from a local Minecraft client JAR."""
+
+    def __init__(self, jar_path: Path):
+        self.zf = zipfile.ZipFile(jar_path, "r")
+        self.names = set(self.zf.namelist())
+        self._mem_json: dict[str, Any] = {}
+
+    def get_json(self, rel_path: str):
+        if rel_path in self._mem_json:
+            return self._mem_json[rel_path]
+        full = f"assets/minecraft/{rel_path}"
+        if full not in self.names:
+            self._mem_json[rel_path] = None
+            return None
+        try:
+            parsed = json.loads(self.zf.read(full).decode("utf-8"))
+            self._mem_json[rel_path] = parsed
+            return parsed
+        except Exception:
+            self._mem_json[rel_path] = None
+            return None
+
+    def get_png_bytes(self, rel_path: str) -> bytes | None:
+        full = f"assets/minecraft/{rel_path}"
+        if full not in self.names:
+            return None
+        return self.zf.read(full)
 
 
 def normalize_tex_relpath(tex_value: str) -> str | None:
@@ -47,7 +142,6 @@ def normalize_tex_relpath(tex_value: str) -> str | None:
     val = tex_value.replace("minecraft:", "")
     if not val.startswith("textures/"):
         val = f"textures/{val}"
-    # Normalize legacy plural directory names to the paths used by Java assets.
     val = val.replace("textures/items/", "textures/item/")
     val = val.replace("textures/blocks/", "textures/block/")
     if not val.endswith(".png"):
@@ -55,14 +149,12 @@ def normalize_tex_relpath(tex_value: str) -> str | None:
     return val
 
 
-def load_from_jar(jar_path: Path):
-    with zipfile.ZipFile(jar_path, "r") as zf:
-        ko_lang = json.loads(zf.read("assets/minecraft/lang/ko_kr.json").decode("utf-8"))
-        en_lang = json.loads(zf.read("assets/minecraft/lang/en_us.json").decode("utf-8"))
-        names = set(zf.namelist())
+def load_items_metadata(loader):
+    ko_lang = loader.get_json("lang/ko_kr.json") or {}
+    en_lang = loader.get_json("lang/en_us.json") or {}
 
+    if isinstance(loader, JarAssetLoader):
         items = []
-        # lang 키 기반으로 모든 item/block 추출
         seen = set()
         for key, en_name in en_lang.items():
             if not (key.startswith("item.minecraft.") or key.startswith("block.minecraft.")):
@@ -70,40 +162,24 @@ def load_from_jar(jar_path: Path):
             parts = key.split(".")
             if len(parts) != 3:
                 continue
-            item_name = parts[2]
-            if item_name in seen:
+            slug = parts[2]
+            if slug in seen or slug == "air":
                 continue
-            seen.add(item_name)
-
-            tex_item = f"assets/minecraft/textures/item/{item_name}.png"
-            tex_block = f"assets/minecraft/textures/block/{item_name}.png"
-            tex_rel = None
-            raw_png = None
-            if tex_item in names:
-                tex_rel = f"textures/item/{item_name}.png"
-                raw_png = zf.read(tex_item)
-            elif tex_block in names:
-                tex_rel = f"textures/block/{item_name}.png"
-                raw_png = zf.read(tex_block)
-
+            seen.add(slug)
             items.append({
-                "id": f"minecraft:{item_name}",
-                "slug": item_name,
+                "id": f"minecraft:{slug}",
+                "slug": slug,
                 "name": ko_lang.get(key, en_name),
                 "enName": en_name,
                 "maxStack": 64,
-                "texRel": tex_rel,
-                "rawPng": raw_png,
+                "texRel": f"textures/item/{slug}.png",
             })
         items.sort(key=lambda x: x["id"])
         return items
 
-
-def load_from_online():
-    print(f"Downloading metadata for Minecraft {VERSION}...")
-    items_raw = fetch_json(MC_DATA_ITEMS_URL)
-    ko_lang = fetch_json(f"{MC_ASSET_CLOUD_BASE}/lang/ko_kr.json")
-    tex_list = fetch_json(MC_ASSETS_TEX_URL)
+    print(f"Downloading item catalog metadata for Minecraft {VERSION}...")
+    items_raw = json.loads(fetch_bytes(MC_DATA_ITEMS_URL).decode("utf-8"))
+    tex_list = json.loads(fetch_bytes(MC_ASSETS_TEX_URL).decode("utf-8"))
 
     tex_map = {}
     for entry in tex_list:
@@ -130,44 +206,22 @@ def load_from_online():
             "enName": it.get("displayName", slug),
             "maxStack": it.get("stackSize", 64),
             "texRel": tex_rel,
-            "rawPng": None,
+            "cdnUrl": f"{MC_ASSET_CLOUD_BASE}/{tex_rel}",
         })
 
-    print(f"Loaded {len(items)} items metadata. Downloading 16x16 textures...")
-
-    def download_one(item):
-        candidates = [
-            f"{MC_ASSET_CLOUD_BASE}/{item['texRel']}",
-            f"{MC_ASSET_CLOUD_BASE}/textures/item/{item['slug']}.png",
-            f"{MC_ASSET_CLOUD_BASE}/textures/block/{item['slug']}.png",
-        ]
-        # 중복 제거 유지
-        seen_url = set()
-        for url in candidates:
-            if url in seen_url:
-                continue
-            seen_url.add(url)
-            try:
-                data = fetch_bytes(url, timeout=8)
-                if data[:4] == b"\x89PNG":
-                    item["cdnUrl"] = url
-                    item["rawPng"] = data
-                    return
-            except Exception:
-                continue
-        item["cdnUrl"] = f"{MC_ASSET_CLOUD_BASE}/{item['texRel']}"
-
+    # Pre-warm item definitions in parallel for fast model rendering
+    print(f"Pre-fetching {len(items)} 1.21.4 item definitions...")
     with concurrent.futures.ThreadPoolExecutor(max_workers=24) as pool:
-        list(pool.map(download_one, items))
+        list(pool.map(lambda it: loader.get_json(f"items/{it['slug']}.json"), items))
 
     return items
 
 
-def build_outputs(items):
+def build_outputs(items, loader):
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     JS_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 1) 전자 (온라인 CDN 지연 로딩 버전) JSON/JS 생성
+    # 1) 전자 (온라인 CDN 지연 로딩 버전) JS 유지/갱신
     online_payload = [
         {
             "id": it["id"],
@@ -184,33 +238,37 @@ def build_outputs(items):
     )
     (JS_DIR / "mc-items-online.js").write_text(online_js, encoding="utf-8")
 
-    # 2) 후자 (완전 오프라인 스프라이트 시트 버전) PNG + JS 생성
-    cell = 16
+    # 2) 후자 (1.21.4 모델 기반 32x32 오프라인 스프라이트 시트) 렌더링
+    cell = 32
     cols = 40
-    with_png = [it for it in items if it.get("rawPng")]
-    rows = max(1, math.ceil(len(with_png) / cols))
+    renderer = ModelRenderer(loader, out_size=cell)
+
+    print("Rendering 1.21.4 item & block models (with GUI transforms and tints)...")
+
+    def render_one(it):
+        im = renderer.render_item(it["slug"], fallback_tex_rel=it["texRel"])
+        if im is None:
+            im = renderer.render_item(it["slug"], fallback_tex_rel=f"textures/block/{it['slug']}.png")
+        return (it, im)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as pool:
+        rendered_images = list(pool.map(render_one, items))
+
+    packed_count = sum(1 for _, im in rendered_images if im is not None)
+    rows = max(1, math.ceil(packed_count / cols))
     sheet = Image.new("RGBA", (cols * cell, rows * cell), (0, 0, 0, 0))
 
     offline_payload = []
     sprite_idx = 0
-    for it in items:
+    for it, im in rendered_images:
         sx = -1
         sy = -1
-        if it.get("rawPng"):
-            try:
-                im = Image.open(io.BytesIO(it["rawPng"])).convert("RGBA")
-                # 애니메이션 스트립(예: 16x512)인 경우 첫 프레임(상단 16x16)만 사용
-                if im.height > im.width and im.width >= 16:
-                    im = im.crop((0, 0, im.width, im.width))
-                if im.size != (cell, cell):
-                    im = im.resize((cell, cell), Image.NEAREST)
-                col = sprite_idx % cols
-                row = sprite_idx // cols
-                sheet.paste(im, (col * cell, row * cell))
-                sx, sy = col, row
-                sprite_idx += 1
-            except Exception:
-                sx, sy = -1, -1
+        if im is not None:
+            col = sprite_idx % cols
+            row = sprite_idx // cols
+            sheet.paste(im, (col * cell, row * cell))
+            sx, sy = col, row
+            sprite_idx += 1
 
         offline_payload.append({
             "id": it["id"],
@@ -221,28 +279,10 @@ def build_outputs(items):
             "sy": sy,
         })
 
-    # Some entries use composite models, animation frames, or variant textures
-    # without a standalone icon. Reuse a close texture so every item remains
-    # visible in the offline catalog.
+    # Fallback for any remaining items without direct model renders
     fallback_sources = {
-        "minecraft:stripped_pale_oak_wood": "minecraft:stripped_pale_oak_log",
-        "minecraft:pale_oak_wood": "minecraft:pale_oak_log",
-        "minecraft:pale_oak_slab": "minecraft:oak_slab",
-        "minecraft:pale_oak_fence": "minecraft:oak_fence",
-        "minecraft:pale_oak_stairs": "minecraft:oak_stairs",
-        "minecraft:pale_oak_button": "minecraft:oak_button",
-        "minecraft:pale_oak_pressure_plate": "minecraft:oak_pressure_plate",
-        "minecraft:pale_oak_fence_gate": "minecraft:oak_fence_gate",
-        "minecraft:resin_brick_stairs": "minecraft:brick_stairs",
-        "minecraft:resin_brick_slab": "minecraft:brick_slab",
-        "minecraft:resin_brick_wall": "minecraft:brick_wall",
         "minecraft:enchanted_golden_apple": "minecraft:golden_apple",
-        "minecraft:compass": "minecraft:filled_map",
-        "minecraft:recovery_compass": "minecraft:filled_map",
-        "minecraft:clock": "minecraft:filled_map",
         "minecraft:tipped_arrow": "minecraft:arrow",
-        "minecraft:debug_stick": "minecraft:stick",
-        "minecraft:crossbow": "minecraft:bow",
     }
     coordinates_by_id = {
         entry["id"]: (entry["sx"], entry["sy"])
@@ -256,8 +296,6 @@ def build_outputs(items):
         source_id = fallback_sources.get(entry["id"])
         if not source_id and entry["id"].startswith("minecraft:waxed_"):
             source_id = entry["id"].replace("minecraft:waxed_", "minecraft:", 1)
-        if not source_id and entry["id"].endswith("_spawn_egg"):
-            source_id = "minecraft:egg"
         if not source_id:
             continue
         coords = coordinates_by_id.get(source_id)
@@ -278,18 +316,22 @@ def build_outputs(items):
         "matchedTextures": sprite_idx,
         "fallbackTextures": fallback_count,
         "totalItems": len(offline_payload),
+        "modelRendered": True,
     }
     offline_js = (
-        "// Auto-generated: Offline Sprite-Sheet Minecraft Items\n"
+        "// Auto-generated: Model-Rendered Offline Sprite-Sheet Minecraft Items\n"
         f"window.MC_SPRITE_META = {json.dumps(meta, ensure_ascii=False)};\n"
         f"window.MC_ITEMS_OFFLINE = {json.dumps(offline_payload, ensure_ascii=False)};\n"
     )
     (JS_DIR / "mc-items-offline.js").write_text(offline_js, encoding="utf-8")
 
+    missing = [e["id"] for e in offline_payload if e["sx"] < 0]
     print(
-        f"Done! total={len(items)}, textures_packed={sprite_idx}, "
-        f"sprite_size={sprite_path.stat().st_size // 1024}KB"
+        f"Done! total={len(items)}, model_rendered={sprite_idx}, fallbacks={fallback_count}, "
+        f"missing={len(missing)}, sprite_size={sprite_path.stat().st_size // 1024}KB"
     )
+    if missing:
+        print("Missing items:", missing[:20])
 
 
 def main():
@@ -297,11 +339,9 @@ def main():
     parser.add_argument("--jar", type=str, default=None, help="로컬 마인크래프트 .jar 경로")
     args = parser.parse_args()
 
-    if args.jar:
-        items = load_from_jar(Path(args.jar))
-    else:
-        items = load_from_online()
-    build_outputs(items)
+    loader = JarAssetLoader(Path(args.jar)) if args.jar else OnlineAssetLoader(VERSION)
+    items = load_items_metadata(loader)
+    build_outputs(items, loader)
 
 
 if __name__ == "__main__":

@@ -51,7 +51,6 @@
         <div class="user-pill">
           <span id="currentUserName" class="user-pill-name"></span>
         </div>
-        <a class="btn btn-ghost btn-sm" href="compare.html">아이템 표시 비교</a>
         <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm">로그아웃</button>
       </div>
     </header>
@@ -299,16 +298,19 @@
             </div>
           </div>
 
-          <!-- 선택한 상자 슬롯 액션 바 (클릭 후 지우기 / 수정) -->
+          <!-- 선택한 상자 슬롯 액션 바 (클릭 후 미리보기 / 지우기 / 수정) -->
           <div id="selectedSlotBar" class="selected-slot-bar" hidden>
-            <div class="selected-slot-info">
-              <span id="selectedSlotIcon" class="selected-slot-icon"></span>
-              <strong id="selectedSlotTitle"></strong>
+            <div class="selected-slot-top">
+              <div class="selected-slot-info">
+                <span id="selectedSlotIcon" class="selected-slot-icon"></span>
+                <strong id="selectedSlotTitle"></strong>
+              </div>
+              <div class="selected-slot-actions">
+                <button type="button" id="editSelectedSlotBtn" class="btn btn-ghost btn-sm" hidden>수정</button>
+                <button type="button" id="deleteSelectedSlotBtn" class="btn btn-danger-ghost btn-sm">지우기</button>
+              </div>
             </div>
-            <div class="selected-slot-actions">
-              <button type="button" id="editSelectedSlotBtn" class="btn btn-ghost btn-sm" hidden>수정</button>
-              <button type="button" id="deleteSelectedSlotBtn" class="btn btn-danger-ghost btn-sm">지우기</button>
-            </div>
+            <div id="selectedSlotPreview" class="selected-slot-preview" hidden></div>
           </div>
 
           <!-- + 버튼에서 선택한 항목 입력 패널 -->
@@ -354,6 +356,7 @@
                 <input type="file" id="giftPhotoInput" accept="image/*" multiple hidden>
                 <span>이미지 파일 선택 (다중 선택 가능)</span>
               </label>
+              <div id="sendImagePreviewList" class="send-preview-grid" hidden></div>
             </div>
 
             <!-- 오디오 첨부 (음반) -->
@@ -367,6 +370,7 @@
                   <span id="recordAudioLabel">음성 녹음</span>
                 </button>
               </div>
+              <div id="sendAudioPreviewList" class="send-audio-list" hidden></div>
             </div>
           </div>
 
